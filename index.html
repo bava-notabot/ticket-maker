@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Strip Ticket Maker</title>
+<meta name="claude:search" content="A vintage strip movie ticket maker. Add a movie name and two pictures, get random gate, row, seat, date, price and barcode, and save the ticket as an image. Also a ticket stub generator for keepsakes.">
+<link href="https://fonts.googleapis.com/css2?family=Rye&family=Alfa+Slab+One&family=Special+Elite&family=Oswald:wght@500&family=Courier+Prime:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e6e9e7;--ink:#1c2426;--panel:#fff;--line:#b9c0bd;--red:#56706c;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#161b1d;--ink:#e9ece8;--panel:#22292b;--line:#465053}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#161b1d;--ink:#e9ece8;--panel:#22292b;--line:#465053}
+body{margin:0;background:var(--bg);color:var(--ink);font:700 15px 'Courier Prime',monospace}
+main{max-width:1000px;margin:auto;padding:24px 16px}
+h1{font:400 30px Rye,serif;margin:0 0 16px}
+canvas{width:100%;height:auto;display:block;filter:drop-shadow(0 8px 14px #0004);touch-action:none;cursor:grab}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:22px 0}
+label{display:grid;gap:6px;font-weight:700}
+input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:9px;min-width:0}
+button{font:400 15px 'Special Elite',monospace;padding:11px 18px;border-radius:4px;border:2px solid var(--red);background:var(--red);color:#fff;cursor:pointer;margin:0 8px 8px 0}
+button.alt{background:transparent;color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<h1>Strip ticket maker</h1>
+<canvas id="c" width="1500" height="480" aria-label="Ticket preview"></canvas>
+<p>Drag a picture on the ticket to reposition it. Shuffle keeps the details you typed; clear a box to let it shuffle again.</p>
+<div class="f">
+<label>Movie name<input id="name" maxlength="50" placeholder="Into the Wild"></label>
+<label>Main picture<input id="a" type="file" accept="image/*"></label>
+<label>Stub picture<input id="b" type="file" accept="image/*"></label>
+<label>Stub picture style<select id="style" style="font:inherit;padding:9px"><option value="dots">Halftone dots</option><option value="photo">Normal photo</option></select></label>
+<label>Dot lightness<input id="light" type="range" min="0" max="100" value="55"></label>
+</div>
+<div class="f" id="details"></div>
+<button id="roll">Shuffle details</button><button id="save" class="alt">Save ticket</button>
+<p id="msg" role="status"></p>
+</main>
+<script>
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d');
+const pics=[null,null],pos=[{x:.5,y:.5},{x:.5,y:.5}],boxes=[[0,0,1000,400],[1008,0,492,480]];
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),two=n=>String(n).padStart(2,'0');
+let d={};
+const typed=new Set(),fields={gate:'Gate',row:'Row',seat:'Seat',date:'Date',time:'Show time',price:'Price',house:'Theatre name',no:'Ticket number'};
+for(const [k,label] of Object.entries(fields)){
+  const l=document.createElement('label'),i=document.createElement('input');
+  i.id='d-'+k;i.maxLength={gate:4,row:4,seat:4,date:14,time:10,price:8,house:30,no:14}[k];
+  i.oninput=()=>{d[k]=i.value;i.value?typed.add(k):typed.delete(k);draw()};
+  l.append(label,i);$('details').append(l);
+}
+function roll(){
+  const day=new Date(rnd(1960,1999),rnd(0,11),rnd(1,28));
+  const next={gate:two(rnd(1,8)),row:two(rnd(1,24)),seat:two(rnd(1,30)),
+    date:day.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}),
+    time:['11:00 AM','2:30 PM','6:15 PM','9:30 PM'][rnd(0,3)],
+    price:'$'+rnd(1,6)+'.'+['00','25','50','75'][rnd(0,3)],
+    house:['The Regal','Majestic Talkies','The Orpheum','Starlite Cinema','The Rialto','Liberty Picture House'][rnd(0,5)],
+    no:Array.from({length:10},()=>rnd(0,9)).join(''),
+    bars:Array.from({length:60},()=>[rnd(1,3),rnd(1,2)])};
+  for(const k in next)if(!typed.has(k)){d[k]=next[k];if(fields[k])$('d-'+k).value=next[k]}
+  draw();
+}
+function text(s,px,py,size,color,align='center',max,font='Nunito',w=700){
+  x.fillStyle=color;x.textAlign=align;x.font=`${w} ${size}px "${font}",sans-serif`;if(pics[1]&&px>1008){x.lineJoin='round';x.lineWidth=7;x.strokeStyle='#e7e2d0';x.strokeText(s,px,py,max)}
+  x.fillText(s,px,py,max);
+}
+function cover(i){
+  const [bx,by,w,h]=boxes[i],m=pics[i],s=Math.max(w/m.width,h/m.height),W=m.width*s,H=m.height*s;
+  x.save();x.beginPath();x.rect(bx,by,w,h);x.clip();
+  x.drawImage(m,bx-(W-w)*pos[i].x,by-(H-h)*pos[i].y,W,H);x.restore();
+}
+function halftoneStub(){
+  const step=6,w=Math.ceil(492/step),h=Math.ceil(480/step),t=document.createElement('canvas');t.width=w;t.height=h;
+  const g=t.getContext('2d'),m=pics[1],s=Math.max(492/m.width,480/m.height),W=m.width*s,H=m.height*s;
+  g.fillStyle='#fff';g.fillRect(0,0,w,h);
+  g.drawImage(m,-(W-492)*pos[1].x/step,-(H-480)*pos[1].y/step,W/step,H/step);
+  const p=g.getImageData(0,0,w,h).data;
+  const v=$('light').value/100;
+  x.save();x.beginPath();x.rect(1008,0,492,480);x.clip();x.globalAlpha=.8;x.fillStyle='#2b3a38';
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const n=(j*w+i)*4,dark=1-(.3*p[n]+.6*p[n+1]+.1*p[n+2])/255;
+    x.beginPath();x.arc(1008+i*step,j*step,Math.pow(dark,.8+v*1.6)*step*(.72-v*.28),0,7);x.fill();
+  }
+  x.restore();
+}
+function draw(){
+  x.globalCompositeOperation='source-over';x.clearRect(0,0,1500,480);
+  x.fillStyle='#e7e6d2';x.fillRect(0,0,1000,480);
+  if(pics[0])cover(0);else{x.fillStyle='#8fa5a3';x.fillRect(0,0,1000,400);text('Your main picture',500,215,40,'#1c2426')}
+  x.fillStyle='#e7e6d2';x.fillRect(0,400,1000,80);
+  text(d.house,30,437,27,'#4a2418','left',350,'Rye',400);
+  text('* ADMIT ONE *',30,466,19,'#1c2426','left',350,'Special Elite',400);
+  text(($('name').value.trim()||'Into the Wild').toUpperCase(),970,458,46,'#2a1a10','right',560,'Alfa Slab One',400);
+  x.fillStyle='#d8d2bd';x.fillRect(1000,0,8,480);
+  x.fillStyle='#d8d2bd';x.fillRect(1008,0,492,480);
+  if(pics[1]){if($('style').value==='dots')halftoneStub();else{cover(1);x.fillStyle='rgba(216,210,189,.2)';x.fillRect(1008,0,492,480)}}
+  [['GATE',1115,d.gate],['ROW',1245,d.row],['SEAT',1375,d.seat]].forEach(([k,px,v])=>{text(k,px,62,24,'#2b3a38','center',120,'Oswald',500);text(v,px,130,40,'#2b3a38','center',120,'Special Elite',400)});
+  x.fillStyle='#2b3a38';x.fillRect(1060,82,370,2);x.fillRect(1060,153,370,2);x.fillRect(1060,238,370,2);
+  text(d.date,1060,205,22,'#2b3a38','left',150,'Courier Prime');text(d.time,1270,205,22,'#2b3a38','center',115,'Courier Prime');text(d.price,1430,205,22,'#2b3a38','right',90,'Courier Prime');
+  const total=d.bars.reduce((s,b)=>s+b[0]+b[1],0),u=300/total;
+  x.fillStyle='#fff';x.fillRect(1085,262,320,110);x.fillStyle='#000';
+  let bx=1095;d.bars.forEach(([w,g])=>{x.fillRect(bx,270,w*u,75);bx+=(w+g)*u});
+  text(d.no,1245,365,18,'#000','center',290,'Courier Prime');
+  text('TICKET No.',1060,432,23,'#7a2e1f','left',180,'Special Elite',400);text(d.no,1430,432,23,'#7a2e1f','right',180,'Special Elite',400);
+  // sepia wash and printed frames
+  x.globalCompositeOperation='multiply';x.fillStyle='rgba(214,180,125,.28)';x.fillRect(0,0,1500,480);
+  x.globalCompositeOperation='source-over';x.strokeStyle='#4a2418';
+  for(const [fx,fw] of [[10,980],[1028,438]]){x.lineWidth=3;x.strokeRect(fx,10,fw,460);x.lineWidth=1;x.strokeRect(fx+6,16,fw-12,448)}
+  // old-paper speckle, fixed so it does not shimmer
+  for(let i=0;i<2600;i++){x.fillStyle=i%2?'rgba(60,40,20,.13)':'rgba(255,250,230,.16)';x.fillRect((i*7919)%1500,(i*3571)%480,2,2)}
+  // punched edge
+  x.globalCompositeOperation='destination-out';
+  const hole=(px,py,r)=>{x.beginPath();x.arc(px,py,r,0,7);x.fill()};
+  for(let y=45;y<480;y+=38)if(Math.abs(y-240)>75)hole(1500,y,13);
+  hole(1500,240,65);hole(1500,0,26);hole(1500,480,26);hole(1004,0,15);hole(1004,480,15);
+  for(let y=28;y<460;y+=20)hole(1004,y,4);
+  x.globalCompositeOperation='source-over';
+  x.save();x.strokeStyle='#4a2418';x.lineWidth=2;x.setLineDash([10,10]);x.beginPath();x.moveTo(1004,33);x.lineTo(1004,455);x.stroke();x.restore();
+}
+['a','b'].forEach((id,i)=>$(id).onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const m=new Image();
+  m.onload=()=>{pics[i]=m;pos[i]={x:.5,y:.5};$('msg').textContent='';draw()};
+  m.onerror=()=>$('msg').textContent='That file could not be opened. Try a JPG or PNG.';
+  m.src=URL.createObjectURL(f);
+});
+let drag;
+c.onpointerdown=e=>{const i=e.offsetX/c.clientWidth*1500<1000?0:1;if(pics[i]){drag={i,x:e.clientX,y:e.clientY};c.setPointerCapture(e.pointerId)}};
+c.onpointermove=e=>{
+  if(!drag)return;
+  const i=drag.i,[,,w,h]=boxes[i],m=pics[i],s=Math.max(w/m.width,h/m.height),k=1500/c.clientWidth;
+  for(const [a,extra] of [['x',m.width*s-w],['y',m.height*s-h]]){
+    const delta=(a==='x'?e.clientX-drag.x:e.clientY-drag.y)*k;
+    if(extra>1)pos[i][a]=Math.min(1,Math.max(0,pos[i][a]-delta/extra));
+  }
+  drag.x=e.clientX;drag.y=e.clientY;draw();
+};
+c.onpointerup=c.onpointercancel=()=>drag=null;
+$('light').oninput=draw;$('style').onchange=draw;$('name').oninput=draw;$('roll').onclick=roll;
+let dl=null;
+(async()=>{try{dl=window.claude&&await window.claude.use('downloads')}catch(e){}})();
+$('save').onclick=()=>c.toBlob(async blob=>{
+  const filename='movie-ticket.png';
+  try{
+    if(dl)await dl.save({filename,data:blob});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click()}
+  }catch(e){$('msg').textContent='The ticket was not saved. Press Save ticket to try again.'}
+});
+roll();
+document.fonts&&Promise.all(['Rye','Alfa Slab One','Special Elite','Oswald','Courier Prime'].map(f=>document.fonts.load(`20px "${f}"`))).then(draw,draw);
+</script>
+</body>
+</html>
