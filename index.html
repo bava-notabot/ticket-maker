@@ -65,6 +65,7 @@ button.alt{background:transparent;color:var(--ink)}
 <div class="f" id="details"></div>
 <button id="roll">Shuffle details</button><button id="save" class="alt">Save ticket</button>
 <p id="msg" role="status"></p>
+<label style="display:block;margin-bottom:10px">Drive link (ends in /exec) <input id="drive" type="url" style="width:min(100%,460px)"></label>
 <button id="store">Put in ticket box</button>
 <h2 style="font:400 24px Rye,serif">My ticket box</h2>
 <div id="shelf"><button id="lid" aria-label="Open the box"><span>Movies I’ve seen</span></button><nav id="left" aria-label="Stored movies"></nav><div id="box"></div><nav id="right" aria-label="More stored movies"></nav></div>
@@ -322,6 +323,8 @@ function showBox(){
     $(i%2?'right':'left').append(n);
   });
 }
+try{$('drive').value=localStorage.getItem('drivelink')||''}catch(e){}
+$('drive').oninput=()=>{try{localStorage.setItem('drivelink',$('drive').value)}catch(e){}};
 $('reset').onclick=()=>showBox();
 $('lid').onclick=()=>$('lid').classList.add('off');
 $('close').onclick=()=>$('lid').classList.remove('off');
@@ -330,10 +333,20 @@ $('store').onclick=async()=>{
   if(!ready){$('msg').textContent='The box is still opening. Try again in a moment.';return}
   const item={name:$('name').value.trim()||'Into the Wild'},was=$('side').value;
   $('side').value='front';draw();item.src=snap();
+  const full=c.toDataURL('image/png');
   if($('kind').value==='keep'){$('side').value='back';draw();item.back=snap()}
   $('side').value=was;draw();
   kept.push(item);
   if(await keepBox())$('msg').textContent='Ticket tucked into your box.';
+  const url=$('drive').value.trim();
+  if(url.startsWith('https://script.google.com/')){
+    const send=(image,name)=>fetch(url,{method:'POST',mode:'no-cors',body:JSON.stringify({image,name})});
+    try{
+      await send(full,item.name);
+      if(item.back)await send(item.back,item.name+' (back)');
+      $('msg').textContent+=' Also sent to Drive. Check your My Tickets folder.';
+    }catch(e){$('msg').textContent+=' It could not be sent to Drive.'}
+  }
   else{kept.pop();$('msg').textContent='The box could not store this ticket. It may be full, or your browser is blocking storage.'}
   showBox();
 };
