@@ -66,6 +66,10 @@ button.alt{background:transparent;color:var(--ink)}
 <button id="roll">Shuffle details</button><button id="save" class="alt">Save ticket</button>
 <p id="msg" role="status"></p>
 <label style="display:block;margin-bottom:10px">Drive link (ends in /exec) <input id="drive" type="url" style="width:min(100%,460px)"></label>
+<button id="linkbtn" class="alt">Save link</button>
+<div id="zoomview" hidden style="position:fixed;inset:0;z-index:400;background:#000e;overflow:auto;padding:70px 16px">
+<div style="position:fixed;top:14px;left:16px;right:16px;display:flex;gap:12px;align-items:center"><button id="zclose" style="margin:0">Close</button><input id="zlevel" type="range" min="100" max="400" value="100" aria-label="Zoom level" style="flex:1"></div>
+<img id="zimg" alt="Zoomed ticket" style="display:block;width:100%;max-width:none"></div>
 <button id="store">Put in ticket box</button>
 <h2 style="font:400 24px Rye,serif">My ticket box</h2>
 <div id="shelf"><button id="lid" aria-label="Open the box"><span>Movies I’ve seen</span></button><nav id="left" aria-label="Stored movies"></nav><div id="box"></div><nav id="right" aria-label="More stored movies"></nav></div>
@@ -308,6 +312,9 @@ function showBox(){
     b.textContent='Throw away';
     b.onclick=()=>{if(b.textContent!=='Tap again to confirm'){b.textContent='Tap again to confirm';return}kept.splice(i,1);keepBox();showBox()};
     f.append(m,b);
+    const z=document.createElement('button');z.textContent='Zoom';z.style.cssText='right:auto;left:40%';
+    z.onclick=()=>{$('zimg').src=m.src;$('zlevel').value=100;$('zimg').style.width='100%';$('zoomview').hidden=false};
+    f.append(z);
     if(item.back){
       const flip=document.createElement('button');flip.textContent='Flip over';flip.style.cssText='right:auto;left:0';
       flip.onclick=()=>{back=!back;m.src=back?item.back:item.src};f.append(flip);
@@ -324,11 +331,20 @@ function showBox(){
   });
 }
 try{$('drive').value=localStorage.getItem('drivelink')||''}catch(e){}
-$('drive').oninput=()=>{try{localStorage.setItem('drivelink',$('drive').value)}catch(e){}};
+const lockLink=on=>{$('drive').readOnly=on;$('drive').style.opacity=on?.6:1;$('linkbtn').textContent=on?'Edit link':'Save link'};
+lockLink(!!$('drive').value);
+$('linkbtn').onclick=()=>{
+  if($('drive').readOnly){lockLink(false);$('drive').focus();return}
+  try{localStorage.setItem('drivelink',$('drive').value.trim());lockLink(!!$('drive').value.trim())}
+  catch(e){$('msg').textContent='Your browser blocked saving the link.'}
+};
+$('zlevel').oninput=()=>$('zimg').style.width=$('zlevel').value+'%';
+$('zclose').onclick=()=>$('zoomview').hidden=true;
+addEventListener('keydown',e=>{if(e.key==='Escape')$('zoomview').hidden=true});
 $('reset').onclick=()=>showBox();
 $('lid').onclick=()=>$('lid').classList.add('off');
 $('close').onclick=()=>$('lid').classList.remove('off');
-const snap=()=>{const t=document.createElement('canvas');t.width=900;t.height=288;t.getContext('2d').drawImage(c,0,0,900,288);return t.toDataURL('image/webp',.8)};
+const snap=()=>{const t=document.createElement('canvas');t.width=1500;t.height=480;t.getContext('2d').drawImage(c,0,0,1500,480);return t.toDataURL('image/webp',.8)};
 $('store').onclick=async()=>{
   if(!ready){$('msg').textContent='The box is still opening. Try again in a moment.';return}
   const item={name:$('name').value.trim()||'Into the Wild'},was=$('side').value;
